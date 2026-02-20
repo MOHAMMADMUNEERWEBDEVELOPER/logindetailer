@@ -1,0 +1,1187 @@
+<!doctype html>
+<html lang="en" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hybrid Attendance System</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="/_sdk/element_sdk.js"></script>
+  <script src="/_sdk/data_sdk.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+  <style>
+    * { font-family: 'Inter', sans-serif; }
+    .scanner-frame {
+      position: relative;
+      border: 4px solid #10b981;
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .scanner-frame::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, transparent, #10b981, transparent);
+      animation: scan 2s linear infinite;
+    }
+    @keyframes scan {
+      0% { top: 0; }
+      50% { top: calc(100% - 3px); }
+      100% { top: 0; }
+    }
+    .corner-mark {
+      position: absolute;
+      width: 30px;
+      height: 30px;
+      border: 4px solid #10b981;
+    }
+    .corner-tl { top: -2px; left: -2px; border-right: none; border-bottom: none; border-radius: 8px 0 0 0; }
+    .corner-tr { top: -2px; right: -2px; border-left: none; border-bottom: none; border-radius: 0 8px 0 0; }
+    .corner-bl { bottom: -2px; left: -2px; border-right: none; border-top: none; border-radius: 0 0 0 8px; }
+    .corner-br { bottom: -2px; right: -2px; border-left: none; border-top: none; border-radius: 0 0 8px 0; }
+    .success-card { animation: slideUp 0.3s ease-out; }
+    .error-card { animation: shake 0.5s ease-out; }
+    @keyframes slideUp {
+      from { transform: translateY(20px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20%, 60% { transform: translateX(-10px); }
+      40%, 80% { transform: translateX(10px); }
+    }
+    .modal-backdrop {
+      background: rgba(0, 0, 0, 0.5);
+      backdrop-filter: blur(4px);
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      ring: 2px;
+      ring-color: #10b981;
+    }
+  </style>
+  <style>body { box-sizing: border-box; }</style>
+ </head>
+ <body class="h-full bg-white overflow-auto">
+  <div id="app" class="h-full w-full"><!-- Scanner Page (Landing) -->
+   <div id="scanner-page" class="h-full w-full flex flex-col"><!-- Settings Icon -->
+    <div class="absolute top-4 right-4 z-50"><button onclick="showAdminLogin()" class="p-3 rounded-full bg-gray-100 hover:bg-gray-200 transition-colors shadow-sm">
+      <svg class="w-6 h-6 text-gray-600" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path> <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+      </svg></button>
+    </div><!-- Online/Offline Indicator -->
+    <div id="connection-status" class="absolute top-4 left-4 z-50 flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-medium"><span class="w-2 h-2 rounded-full"></span> <span class="status-text">Online</span>
+    </div><!-- Scanner Content -->
+    <div class="flex-1 flex flex-col items-center justify-center p-4"><!-- Scanner Frame -->
+     <div id="scanner-container" class="relative w-full max-w-md aspect-square">
+      <div class="scanner-frame w-full h-full bg-gray-900 flex items-center justify-center">
+       <video id="scanner-video" class="w-full h-full object-cover" autoplay playsinline></video>
+       <div class="corner-mark corner-tl"></div>
+       <div class="corner-mark corner-tr"></div>
+       <div class="corner-mark corner-bl"></div>
+       <div class="corner-mark corner-br"></div>
+      </div><!-- Barcode Input (for demo/testing) -->
+      <div class="mt-4"><input type="text" id="barcode-input" placeholder="Enter or scan barcode..." class="w-full px-4 py-3 text-center text-lg border-2 border-gray-200 rounded-xl focus:border-emerald-500 transition-colors" onkeypress="handleBarcodeInput(event)">
+      </div>
+     </div><!-- Instructions -->
+     <p id="scanner-instruction" class="mt-6 text-gray-500 text-center">Position barcode in frame or type manually</p>
+    </div><!-- Result Card (Hidden by default) -->
+    <div id="result-card" class="hidden fixed inset-0 flex items-center justify-center p-4 z-40">
+     <div id="result-content" class="w-full max-w-sm rounded-2xl p-8 shadow-2xl"></div>
+    </div><!-- Biometric Modal -->
+    <div id="biometric-modal" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center p-4 z-50">
+     <div class="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl">
+      <h3 class="text-xl font-bold text-center mb-4">Face Verification</h3>
+      <div class="aspect-square bg-gray-900 rounded-xl overflow-hidden mb-4">
+       <video id="biometric-video" class="w-full h-full object-cover" autoplay playsinline></video>
+      </div>
+      <p class="text-center text-gray-500 mb-4">Look at the camera</p>
+      <div class="flex gap-3"><button onclick="simulateBiometric(true)" class="flex-1 py-3 bg-emerald-500 text-white rounded-xl font-semibold hover:bg-emerald-600 transition-colors"> Verify ✓ </button> <button onclick="closeBiometricModal()" class="flex-1 py-3 bg-gray-200 text-gray-700 rounded-xl font-semibold hover:bg-gray-300 transition-colors"> Cancel </button>
+      </div>
+     </div>
+    </div>
+   </div><!-- Admin Login Modal -->
+   <div id="admin-login-modal" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl p-8 w-full max-w-sm shadow-2xl">
+     <h2 class="text-2xl font-bold text-center mb-6">🔐 Admin Login</h2>
+     <form onsubmit="handleAdminLogin(event)">
+      <div class="space-y-4">
+       <div><label class="block text-sm font-medium text-gray-700 mb-1">Username</label> <input type="text" id="admin-username" required class="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-emerald-500 transition-colors">
+       </div>
+       <div><label class="block text-sm font-medium text-gray-700 mb-1">Password</label> <input type="password" id="admin-password" required class="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-emerald-500 transition-colors">
+       </div>
+      </div>
+      <p id="login-error" class="hidden text-red-500 text-sm mt-2 text-center"></p><button type="submit" class="w-full mt-6 py-3 bg-emerald-500 text-white rounded-xl font-semibold hover:bg-emerald-600 transition-colors"> Login </button> <button type="button" onclick="hideAdminLogin()" class="w-full mt-3 py-3 bg-gray-100 text-gray-700 rounded-xl font-semibold hover:bg-gray-200 transition-colors"> Cancel </button>
+     </form>
+    </div>
+   </div><!-- Admin Panel -->
+   <div id="admin-panel" class="hidden h-full w-full bg-gray-50"><!-- Admin Header -->
+    <header class="bg-white border-b border-gray-200 px-4 py-4 flex items-center justify-between sticky top-0 z-40">
+     <div class="flex items-center gap-3"><button onclick="goToScanner()" class="p-2 rounded-lg hover:bg-gray-100 transition-colors">
+       <svg class="w-6 h-6" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
+       </svg></button>
+      <h1 class="text-xl font-bold text-gray-900">Admin Panel</h1>
+     </div><button onclick="logout()" class="px-4 py-2 text-red-600 font-medium hover:bg-red-50 rounded-lg transition-colors"> Logout </button>
+    </header><!-- Admin Tabs -->
+    <div class="bg-white border-b border-gray-200 px-4 overflow-x-auto">
+     <div class="flex gap-1 min-w-max"><button onclick="switchTab('staff')" data-tab="staff" class="tab-btn px-4 py-3 text-sm font-medium border-b-2 border-transparent hover:text-emerald-600 transition-colors"> 👥 Staff </button> <button onclick="switchTab('biometric')" data-tab="biometric" class="tab-btn px-4 py-3 text-sm font-medium border-b-2 border-transparent hover:text-emerald-600 transition-colors"> 🧬 Biometric </button> <button onclick="switchTab('hours')" data-tab="hours" class="tab-btn px-4 py-3 text-sm font-medium border-b-2 border-transparent hover:text-emerald-600 transition-colors"> ⏰ Hours </button> <button onclick="switchTab('reports')" data-tab="reports" class="tab-btn px-4 py-3 text-sm font-medium border-b-2 border-transparent hover:text-emerald-600 transition-colors"> 📊 Reports </button> <button onclick="switchTab('leave')" data-tab="leave" class="tab-btn px-4 py-3 text-sm font-medium border-b-2 border-transparent hover:text-emerald-600 transition-colors"> 📲 Leave Report </button>
+     </div>
+    </div><!-- Admin Content -->
+    <div class="p-4 pb-20"><!-- Staff Tab -->
+     <div id="tab-staff" class="tab-content hidden">
+      <div class="flex justify-between items-center mb-4">
+       <h2 class="text-lg font-semibold">Staff Management</h2><button onclick="showAddStaffModal()" class="px-4 py-2 bg-emerald-500 text-white rounded-lg font-medium hover:bg-emerald-600 transition-colors"> + Add Staff </button>
+      </div>
+      <div id="staff-list" class="space-y-3"></div>
+     </div><!-- Biometric Tab -->
+     <div id="tab-biometric" class="tab-content hidden">
+      <h2 class="text-lg font-semibold mb-4">Biometric Settings</h2>
+      <div class="bg-white rounded-xl p-6 shadow-sm space-y-6">
+       <div><label class="flex items-center justify-between"> <span class="font-medium">Enable Biometric</span> <input type="checkbox" id="biometric-enabled" onchange="saveBiometricSettings()" class="w-5 h-5 text-emerald-500 rounded"> </label>
+       </div>
+       <div><label class="block font-medium mb-2">Authentication Mode</label> <select id="auth-mode" onchange="saveBiometricSettings()" class="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-emerald-500 transition-colors"> <option value="barcode">Barcode Only</option> <option value="biometric">Biometric Only</option> <option value="hybrid">Hybrid (Barcode + Face)</option> </select>
+       </div>
+      </div>
+     </div><!-- Working Hours Tab -->
+     <div id="tab-hours" class="tab-content hidden">
+      <h2 class="text-lg font-semibold mb-4">Working Hours Settings</h2>
+      <div class="bg-white rounded-xl p-6 shadow-sm space-y-6">
+       <div class="grid grid-cols-2 gap-4">
+        <div><label class="block font-medium mb-2">Opening Time</label> <input type="time" id="opening-time" value="09:00" onchange="saveHoursSettings()" class="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-emerald-500 transition-colors">
+        </div>
+        <div><label class="block font-medium mb-2">Closing Time</label> <input type="time" id="closing-time" value="18:00" onchange="saveHoursSettings()" class="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-emerald-500 transition-colors">
+        </div>
+       </div>
+       <div><label class="block font-medium mb-2">Late Tolerance (minutes)</label> <input type="number" id="late-tolerance" value="5" min="0" max="60" onchange="saveHoursSettings()" class="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-emerald-500 transition-colors">
+       </div>
+       <div><label class="block font-medium mb-2">Half-day After (hours)</label> <input type="number" id="half-day-hours" value="4" min="1" max="8" onchange="saveHoursSettings()" class="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-emerald-500 transition-colors">
+       </div>
+      </div>
+     </div><!-- Reports Tab -->
+     <div id="tab-reports" class="tab-content hidden">
+      <h2 class="text-lg font-semibold mb-4">Attendance Reports</h2>
+      <div class="space-y-4">
+       <div class="bg-white rounded-xl p-4 shadow-sm">
+        <div class="flex gap-4 mb-4">
+         <div class="flex-1"><label class="block text-sm font-medium mb-1">From</label> <input type="date" id="report-from" class="w-full px-3 py-2 border-2 border-gray-200 rounded-lg focus:border-emerald-500 transition-colors">
+         </div>
+         <div class="flex-1"><label class="block text-sm font-medium mb-1">To</label> <input type="date" id="report-to" class="w-full px-3 py-2 border-2 border-gray-200 rounded-lg focus:border-emerald-500 transition-colors">
+         </div>
+        </div>
+        <div class="flex gap-3"><button onclick="generateReport()" class="flex-1 py-2 bg-emerald-500 text-white rounded-lg font-medium hover:bg-emerald-600 transition-colors"> Generate Report </button> <button onclick="downloadReportPDF()" class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg font-medium hover:bg-gray-300 transition-colors"> 📥 PDF </button>
+        </div>
+       </div>
+       <div id="report-content" class="bg-white rounded-xl shadow-sm overflow-hidden"></div>
+      </div>
+     </div><!-- Leave Report Tab -->
+     <div id="tab-leave" class="tab-content hidden">
+      <h2 class="text-lg font-semibold mb-4">Auto Leave Report</h2>
+      <div class="bg-white rounded-xl p-6 shadow-sm space-y-4">
+       <div><label class="block font-medium mb-2">Leave Report Time</label> <input type="time" id="leave-report-time-input" value="10:30" onchange="saveLeaveSettings()" class="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-emerald-500 transition-colors">
+       </div>
+       <div class="flex items-center justify-between p-4 bg-amber-50 rounded-xl">
+        <div>
+         <p class="font-medium text-amber-800">Auto-generate at set time</p>
+         <p class="text-sm text-amber-600">Report absent staff daily</p>
+        </div><input type="checkbox" id="auto-leave-enabled" onchange="saveLeaveSettings()" class="w-5 h-5 text-emerald-500 rounded">
+       </div><button onclick="generateLeaveReport()" class="w-full py-3 bg-emerald-500 text-white rounded-xl font-semibold hover:bg-emerald-600 transition-colors"> Generate Now </button>
+       <div id="leave-report-content" class="mt-4"></div>
+      </div>
+     </div>
+    </div>
+   </div><!-- Share Modal -->
+   <div id="share-modal" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl p-6 w-full max-w-2xl shadow-2xl max-h-[90vh] overflow-y-auto">
+     <h3 class="text-2xl font-bold mb-6">📱 Share Report to Manager</h3><!-- Report Type Selection -->
+     <div class="mb-6"><label class="block text-sm font-semibold text-gray-700 mb-3">Select Report Type:</label>
+      <div class="grid grid-cols-2 gap-3"><button onclick="previewMessage('summary')" class="p-3 border-2 border-gray-200 rounded-xl hover:border-emerald-500 hover:bg-emerald-50 transition-colors text-left">
+        <div class="font-semibold">
+         📊 Summary Report
+        </div>
+        <div class="text-xs text-gray-500">
+         All statistics at a glance
+        </div></button> <button onclick="previewMessage('present')" class="p-3 border-2 border-gray-200 rounded-xl hover:border-emerald-500 hover:bg-emerald-50 transition-colors text-left">
+        <div class="font-semibold">
+         ✅ Present Staff
+        </div>
+        <div class="text-xs text-gray-500">
+         Today's present staff
+        </div></button> <button onclick="previewMessage('absent')" class="p-3 border-2 border-gray-200 rounded-xl hover:border-red-500 hover:bg-red-50 transition-colors text-left">
+        <div class="font-semibold">
+         ❌ Absent Staff
+        </div>
+        <div class="text-xs text-gray-500">
+         Who didn't show up
+        </div></button> <button onclick="previewMessage('late')" class="p-3 border-2 border-gray-200 rounded-xl hover:border-amber-500 hover:bg-amber-50 transition-colors text-left">
+        <div class="font-semibold">
+         ⏰ Late Arrivals
+        </div>
+        <div class="text-xs text-gray-500">
+         Staff who came late
+        </div></button> <button onclick="previewMessage('halfday')" class="p-3 border-2 border-gray-200 rounded-xl hover:border-orange-500 hover:bg-orange-50 transition-colors text-left col-span-2">
+        <div class="font-semibold">
+         ⏱️ Half-Day Staff
+        </div>
+        <div class="text-xs text-gray-500">
+         Staff who worked less than full day
+        </div></button>
+      </div>
+     </div><!-- Message Preview -->
+     <div class="mb-6"><label class="block text-sm font-semibold text-gray-700 mb-2">Message Preview:</label>
+      <div id="message-preview" class="bg-gray-50 rounded-xl p-4 border-2 border-gray-200 min-h-32 max-h-48 overflow-y-auto">
+       <div class="text-center text-gray-400">
+        Select a report type to preview
+       </div>
+      </div>
+     </div><!-- Custom Message -->
+     <div class="mb-6"><label class="block text-sm font-semibold text-gray-700 mb-2">Add Custom Note (Optional):</label> <textarea id="custom-message" placeholder="Add any additional notes or message..." class="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-emerald-500 transition-colors resize-none h-20"></textarea>
+      <p class="text-xs text-gray-500 mt-1">This will be added to the end of the report</p>
+     </div><!-- Action Buttons -->
+     <div class="flex gap-3"><button id="send-btn" onclick="sendManagerMessage('summary')" class="flex-1 py-3 bg-green-500 text-white rounded-xl font-semibold hover:bg-green-600 transition-colors flex items-center justify-center gap-2"> <span>📱 Send via WhatsApp</span> </button> <button onclick="closeShareModal()" class="px-6 py-3 bg-gray-200 text-gray-700 rounded-xl font-semibold hover:bg-gray-300 transition-colors"> Cancel </button>
+     </div>
+     <script>
+      // Update send button behavior based on selected report
+      document.addEventListener('click', function(e) {
+        if (e.target.closest('#share-modal button[onclick*="previewMessage"]')) {
+          const btn = e.target.closest('button');
+          const reportType = btn.onclick.match(/'([^']+)'/)[1];
+          document.getElementById('send-btn').onclick = () => sendManagerMessage(reportType);
+          
+          // Visual feedback
+          document.querySelectorAll('#share-modal .grid button').forEach(b => b.classList.remove('border-emerald-500', 'bg-emerald-50'));
+          btn.classList.add('border-emerald-500', 'bg-emerald-50');
+        }
+      });
+     </script>
+    </div>
+   </div><!-- Add/Edit Staff Modal -->
+   <div id="staff-modal" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl p-6 w-full max-w-md shadow-2xl max-h-[90%] overflow-y-auto">
+     <h3 id="staff-modal-title" class="text-xl font-bold mb-4">Add Staff</h3>
+     <form id="staff-form" onsubmit="handleStaffSubmit(event)"><input type="hidden" id="staff-edit-id">
+      <div class="space-y-4">
+       <div><label class="block text-sm font-medium text-gray-700 mb-1">Full Name *</label> <input type="text" id="staff-name" required class="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-emerald-500 transition-colors">
+       </div>
+       <div><label class="block text-sm font-medium text-gray-700 mb-1">Barcode *</label> <input type="text" id="staff-barcode" required class="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-emerald-500 transition-colors">
+       </div>
+       <div><label class="block text-sm font-medium text-gray-700 mb-1">Department</label> <input type="text" id="staff-department" class="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-emerald-500 transition-colors">
+       </div>
+       <div><label class="block text-sm font-medium text-gray-700 mb-1">Position</label> <input type="text" id="staff-position" class="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-emerald-500 transition-colors">
+       </div>
+       <div><label class="flex items-center gap-2"> <input type="checkbox" id="staff-active" checked class="w-5 h-5 text-emerald-500 rounded"> <span class="font-medium">Active</span> </label>
+       </div>
+       <div id="face-capture-section" class="border-t pt-4"><label class="block text-sm font-medium text-gray-700 mb-2">Face Data (Biometric)</label> <button type="button" onclick="captureFace()" class="w-full py-3 bg-blue-500 text-white rounded-xl font-medium hover:bg-blue-600 transition-colors"> 📷 Capture Face </button>
+        <p id="face-status" class="text-sm text-gray-500 mt-2 text-center">No face data captured</p><input type="hidden" id="staff-face-data">
+       </div>
+      </div>
+      <div class="flex gap-3 mt-6"><button type="submit" class="flex-1 py-3 bg-emerald-500 text-white rounded-xl font-semibold hover:bg-emerald-600 transition-colors"> Save </button> <button type="button" onclick="closeStaffModal()" class="flex-1 py-3 bg-gray-200 text-gray-700 rounded-xl font-semibold hover:bg-gray-300 transition-colors"> Cancel </button>
+      </div>
+     </form>
+    </div>
+   </div><!-- Face Capture Modal -->
+   <div id="face-capture-modal" class="hidden fixed inset-0 modal-backdrop flex items-center justify-center p-4 z-[60]">
+    <div class="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl">
+     <h3 class="text-xl font-bold text-center mb-4">Capture Face</h3>
+     <div class="aspect-square bg-gray-900 rounded-xl overflow-hidden mb-4">
+      <video id="face-capture-video" class="w-full h-full object-cover" autoplay playsinline></video>
+     </div>
+     <div class="flex gap-3"><button onclick="takeFaceSnapshot()" class="flex-1 py-3 bg-emerald-500 text-white rounded-xl font-semibold hover:bg-emerald-600 transition-colors"> 📸 Capture </button> <button onclick="closeFaceCaptureModal()" class="flex-1 py-3 bg-gray-200 text-gray-700 rounded-xl font-semibold hover:bg-gray-300 transition-colors"> Cancel </button>
+     </div>
+    </div>
+   </div>
+  </div><!-- Audio elements for sounds -->
+  <audio id="success-sound" preload="auto"><source src="data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2teleR0DL4jO4p14GQEZW7n0zXcNAQqK3vPdeQEAQ5z35Zd/CgAJft767v+AFwABcOD//+/0i2H/AGzC9//8/aGQMwBNouX1//60uFQAL4vV5/z/y9V3ABRttdf3/t/wlwAASqDV8P7u+7QABY+93+v9+/fOAACFyN7l//3/6gAAlNPf5P/+//UAAJrR3eT///7/AACanNng///9/wAAmcfU4///+/8AAJOvzd7///z/AACPo8TX///8/wAAjJnA1P//+f8AAIqOvM///+7/AACJh7jM///n/wAAinK0yf//4f8AAI1krMb//9r/AACSWKbD///V/wAAl06hw///0P8AAJxFncD//8z/AACgPpm9///I/wAApTiXu///xf8AAKkzlbn//8L/AACsL5O3///A/wAAry2Rtv//vv8AALI=" type="audio/wav">
+  </audio>
+  <audio id="error-sound" preload="auto"><source src="data:audio/wav;base64,UklGRiQDAABXQVZFZm10IBAAAAABAAEAESsAABErAAABAAgAZGF0YQADAACAgoKEiIuOkpWYnJ+jpqqtsLO2ub3Aw8bJzNDT1tjb3uHk5+rt8PP2+fz/+/j18u/s6ebl4t/c2dbTz8zJxsO/vLm2s7CtqqekoZ6bmJWSkY6LiIWCf3x5dnNwbWpnZGFfXFpXVVJQTktJR0VDQT8+PDo5NzU0MjEwLy4tLCsqKSkoJyYlJCQjIiIhISAgHx8fHh4eHR0dHRwcHBwcHBwcHBwdHR0dHh4eHx8fICAgISEhIiIjIyQkJSUmJicnKCgpKSorKy0uLzAxMjM0NTc4Ojw9P0BCREdJS01PUlRXWVxeYWNmaGttcHJ1eHp9gIKFh4qMj5GUlpmbnqCjpairrq+ytbe5u77Aw8XHycvNz9HT1dfZ29ze4OHj5ebn6erq6+zt7u7v8PDx8fLy8/P09PT19fX29vb29/f39/f39/f39vb29vX19fT09PPz8vLx8fDw7+/u7u3t7Ovr6uno6Ofn5uXl5OPj4uHg4N/e3t3c3Nvb2tnZ2NjX19bW1dXU1NTT09PT0tLS0tLS0tLS0tLS0tPT09PU1NTU1dXW1tbX19jY2dna2tvb3Nzd3d7e39/g4OHh4uPj5OTl5ebn5+jo6err6+zs7e3u7u/v8PDx8fHy8vPz8/T09PX19fb29vb39/f4+Pj4+fn5+fn5+vr6+vr6+vr6+vr6+vr6+vr6+fr5+fn5+fn4+Pj4+Pf39/b29vX19fT09PPz8/Ly8vHx8PDw7+/u7u7t7ezs7Ovr6urp6ejo5+fm5uXl5OTj4+Li4eDg39/e3t3d3Nzb29ra2dnY2NfX1tbV1dXU1NTT09PT0tLS0tLS0tLR0dHR0dHR0dHR0dLS0tLS0tPT09PU1NTV1dXW1tbX19fY2NnZ2tra29vb3Nzd3d7e3t/f4ODh4eLi4+Pk5OXl5ubn5+jo6enq6uvr7Ozt7e7u7+/w8PHx8vLz8/T09PX19vb29/f4+Pj5+fn6+vr7+/v7/Pz8/Pz9/f39/f3+/v7+" type="audio/wav">
+  </audio>
+  <script>
+    // ==================== STATE ====================
+    let allData = [];
+    let staffList = [];
+    let attendanceRecords = [];
+    let settings = {};
+    let isAdmin = false;
+    let currentStaffEdit = null;
+    let pendingBarcodeScan = null;
+    let isOnline = navigator.onLine;
+    let offlineQueue = [];
+
+    const defaultConfig = {
+      app_title: 'Hybrid Attendance System',
+      leave_report_time: '10:30'
+    };
+
+    // ==================== SDK INITIALIZATION ====================
+    const dataHandler = {
+      onDataChanged(data) {
+        allData = data;
+        processData();
+        renderCurrentView();
+      }
+    };
+
+    async function initApp() {
+      // Initialize Element SDK
+      if (window.elementSdk) {
+        window.elementSdk.init({
+          defaultConfig,
+          onConfigChange: async (config) => {
+            document.title = config.app_title || defaultConfig.app_title;
+          },
+          mapToCapabilities: (config) => ({
+            recolorables: [],
+            borderables: [],
+            fontEditable: undefined,
+            fontSizeable: undefined
+          }),
+          mapToEditPanelValues: (config) => new Map([
+            ['app_title', config.app_title || defaultConfig.app_title],
+            ['leave_report_time', config.leave_report_time || defaultConfig.leave_report_time]
+          ])
+        });
+      }
+
+      // Initialize Data SDK
+      if (window.dataSdk) {
+        const result = await window.dataSdk.init(dataHandler);
+        if (!result.isOk) {
+          console.error('Failed to initialize Data SDK');
+        }
+      }
+
+      // Setup online/offline detection
+      window.addEventListener('online', () => {
+        isOnline = true;
+        updateConnectionStatus();
+        syncOfflineData();
+      });
+      window.addEventListener('offline', () => {
+        isOnline = false;
+        updateConnectionStatus();
+      });
+      updateConnectionStatus();
+
+      // Set default dates for reports
+      const today = new Date().toISOString().split('T')[0];
+      const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      document.getElementById('report-from').value = weekAgo;
+      document.getElementById('report-to').value = today;
+    }
+
+    function processData() {
+      staffList = allData.filter(d => d.type === 'staff');
+      attendanceRecords = allData.filter(d => d.type === 'attendance');
+      
+      // Load settings
+      const settingsRecords = allData.filter(d => d.type === 'setting');
+      settings = {};
+      settingsRecords.forEach(s => {
+        settings[s.settingKey] = s.settingValue;
+      });
+
+      // Apply settings to UI if admin panel is open
+      if (document.getElementById('biometric-enabled')) {
+        document.getElementById('biometric-enabled').checked = settings.biometricEnabled === 'true';
+        document.getElementById('auth-mode').value = settings.authMode || 'barcode';
+        document.getElementById('opening-time').value = settings.openingTime || '09:00';
+        document.getElementById('closing-time').value = settings.closingTime || '18:00';
+        document.getElementById('late-tolerance').value = settings.lateTolerance || '5';
+        document.getElementById('half-day-hours').value = settings.halfDayHours || '4';
+        if (document.getElementById('auto-leave-enabled')) {
+          document.getElementById('auto-leave-enabled').checked = settings.autoLeaveEnabled === 'true';
+          document.getElementById('leave-report-time-input').value = settings.leaveReportTime || '10:30';
+        }
+      }
+    }
+
+    function renderCurrentView() {
+      if (isAdmin) {
+        const activeTab = document.querySelector('.tab-btn.text-emerald-600');
+        if (activeTab) {
+          const tabName = activeTab.dataset.tab;
+          renderTabContent(tabName);
+        }
+      }
+    }
+
+    // ==================== CONNECTION STATUS ====================
+    function updateConnectionStatus() {
+      const status = document.getElementById('connection-status');
+      const dot = status.querySelector('span:first-child');
+      const text = status.querySelector('.status-text');
+      
+      if (isOnline) {
+        status.className = 'absolute top-4 left-4 z-50 flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-medium bg-emerald-100 text-emerald-700';
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+        text.textContent = 'Online';
+      } else {
+        status.className = 'absolute top-4 left-4 z-50 flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-medium bg-amber-100 text-amber-700';
+        dot.className = 'w-2 h-2 rounded-full bg-amber-500';
+        text.textContent = 'Offline';
+      }
+    }
+
+    async function syncOfflineData() {
+      if (!window.dataSdk || offlineQueue.length === 0) return;
+      
+      for (const item of offlineQueue) {
+        try {
+          await window.dataSdk.create(item);
+        } catch (e) {
+          console.error('Failed to sync offline data:', e);
+        }
+      }
+      offlineQueue = [];
+    }
+
+    // ==================== BARCODE SCANNING ====================
+    function handleBarcodeInput(event) {
+      if (event.key === 'Enter') {
+        const barcode = event.target.value.trim();
+        if (barcode) {
+          processBarcode(barcode);
+          event.target.value = '';
+        }
+      }
+    }
+
+    async function processBarcode(barcode) {
+      const staff = staffList.find(s => s.barcode === barcode && s.isActive);
+      
+      if (!staff) {
+        showResult(false, null);
+        return;
+      }
+
+      const authMode = settings.authMode || 'barcode';
+      
+      if (authMode === 'hybrid' || authMode === 'biometric') {
+        pendingBarcodeScan = staff;
+        showBiometricModal();
+      } else {
+        await recordAttendance(staff);
+      }
+    }
+
+    async function recordAttendance(staff) {
+      const now = new Date();
+      const today = now.toISOString().split('T')[0];
+      const currentTime = now.toTimeString().slice(0, 5);
+      
+      // Check existing attendance for today
+      const todayRecords = attendanceRecords.filter(
+        r => r.staffId === staff.staffId && r.date === today
+      );
+      
+      let action = 'IN';
+      let status = 'present';
+      
+      if (todayRecords.length > 0) {
+        const lastRecord = todayRecords[todayRecords.length - 1];
+        if (lastRecord.action === 'IN' && !lastRecord.timeOut) {
+          // Clock out - update existing record
+          const workingHours = calculateWorkingHours(lastRecord.timeIn, currentTime);
+          const halfDayHours = parseInt(settings.halfDayHours || '4');
+          
+          // Auto-calculate status based on working hours
+          if (workingHours < halfDayHours) {
+            status = 'half-day';
+          } else {
+            status = 'present';
+          }
+          
+          if (window.dataSdk) {
+            const updateResult = await window.dataSdk.update({
+              ...lastRecord,
+              timeOut: currentTime,
+              workingHours: workingHours,
+              status: status
+            });
+            
+            if (updateResult.isOk) {
+              showResult(true, staff, 'OUT', currentTime);
+            }
+          }
+          return;
+        } else if (lastRecord.action === 'IN' && lastRecord.timeOut) {
+          // Already clocked in and out - prevent duplicate
+          showDuplicateMessage(staff);
+          return;
+        }
+      }
+      
+      // Clock in - create new record
+      const openingTime = settings.openingTime || '09:00';
+      const lateTolerance = parseInt(settings.lateTolerance || '5');
+      
+      if (isLate(currentTime, openingTime, lateTolerance)) {
+        status = 'late';
+      } else {
+        status = 'present';
+      }
+      
+      const newRecord = {
+        type: 'attendance',
+        staffId: staff.staffId,
+        staffName: staff.staffName,
+        date: today,
+        timeIn: currentTime,
+        timeOut: '',
+        action: 'IN',
+        workingHours: 0,
+        status: status,
+        timestamp: now.toISOString()
+      };
+      
+      if (window.dataSdk && allData.length < 999) {
+        const result = await window.dataSdk.create(newRecord);
+        if (result.isOk) {
+          showResult(true, staff, 'IN', currentTime);
+        }
+      } else if (!isOnline) {
+        offlineQueue.push(newRecord);
+        showResult(true, staff, 'IN', currentTime);
+      }
+    }
+
+    function calculateWorkingHours(timeIn, timeOut) {
+      const [inH, inM] = timeIn.split(':').map(Number);
+      const [outH, outM] = timeOut.split(':').map(Number);
+      const inMinutes = inH * 60 + inM;
+      const outMinutes = outH * 60 + outM;
+      return Math.round((outMinutes - inMinutes) / 60 * 10) / 10;
+    }
+
+    function isLate(currentTime, openingTime, tolerance) {
+      const [curH, curM] = currentTime.split(':').map(Number);
+      const [openH, openM] = openingTime.split(':').map(Number);
+      const curMinutes = curH * 60 + curM;
+      const openMinutes = openH * 60 + openM + tolerance;
+      return curMinutes > openMinutes;
+    }
+
+    // ==================== RESULT DISPLAY ====================
+    function showResult(success, staff, action = '', time = '') {
+      const card = document.getElementById('result-card');
+      const content = document.getElementById('result-content');
+      
+      if (success) {
+        playSound('success');
+        content.className = 'w-full max-w-sm rounded-2xl p-8 shadow-2xl bg-emerald-500 text-white success-card';
+        content.innerHTML = `
+          <div class="text-center">
+            <div class="text-6xl mb-4">✅</div>
+            <h2 class="text-2xl font-bold mb-4">SUCCESS</h2>
+            <div class="space-y-2 text-lg">
+              <p>👤 <span class="font-semibold">${staff.staffName}</span></p>
+              <p>🕒 ${time}</p>
+              <p>📌 <span class="font-bold text-xl">${action}</span></p>
+            </div>
+          </div>
+        `;
+      } else {
+        playSound('error');
+        content.className = 'w-full max-w-sm rounded-2xl p-8 shadow-2xl bg-red-500 text-white error-card';
+        content.innerHTML = `
+          <div class="text-center">
+            <div class="text-6xl mb-4">❌</div>
+            <h2 class="text-2xl font-bold">INVALID STAFF</h2>
+            <p class="mt-2">Barcode not recognized</p>
+          </div>
+        `;
+      }
+      
+      card.classList.remove('hidden');
+      
+      setTimeout(() => {
+        card.classList.add('hidden');
+      }, success ? 3000 : 2000);
+    }
+
+    function showDuplicateMessage(staff) {
+      const card = document.getElementById('result-card');
+      const content = document.getElementById('result-content');
+      
+      playSound('error');
+      content.className = 'w-full max-w-sm rounded-2xl p-8 shadow-2xl bg-amber-500 text-white error-card';
+      content.innerHTML = `
+        <div class="text-center">
+          <div class="text-6xl mb-4">⚠️</div>
+          <h2 class="text-2xl font-bold">ALREADY RECORDED</h2>
+          <p class="mt-2">${staff.staffName} has completed attendance for today</p>
+        </div>
+      `;
+      
+      card.classList.remove('hidden');
+      setTimeout(() => card.classList.add('hidden'), 2000);
+    }
+
+    function playSound(type) {
+      const audio = document.getElementById(type + '-sound');
+      if (audio) {
+        audio.currentTime = 0;
+        audio.play().catch(() => {});
+      }
+    }
+
+    // ==================== BIOMETRIC ====================
+    function showBiometricModal() {
+      document.getElementById('biometric-modal').classList.remove('hidden');
+      startBiometricCamera();
+    }
+
+    function closeBiometricModal() {
+      document.getElementById('biometric-modal').classList.add('hidden');
+      stopBiometricCamera();
+      pendingBarcodeScan = null;
+    }
+
+    async function startBiometricCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+        document.getElementById('biometric-video').srcObject = stream;
+      } catch (e) {
+        console.error('Camera access denied');
+      }
+    }
+
+    function stopBiometricCamera() {
+      const video = document.getElementById('biometric-video');
+      if (video.srcObject) {
+        video.srcObject.getTracks().forEach(track => track.stop());
+        video.srcObject = null;
+      }
+    }
+
+    async function simulateBiometric(success) {
+      closeBiometricModal();
+      if (success && pendingBarcodeScan) {
+        await recordAttendance(pendingBarcodeScan);
+      } else {
+        showResult(false, null);
+      }
+      pendingBarcodeScan = null;
+    }
+
+    // ==================== ADMIN LOGIN ====================
+    function showAdminLogin() {
+      document.getElementById('admin-login-modal').classList.remove('hidden');
+      document.getElementById('admin-username').focus();
+    }
+
+    function hideAdminLogin() {
+      document.getElementById('admin-login-modal').classList.add('hidden');
+      document.getElementById('admin-username').value = '';
+      document.getElementById('admin-password').value = '';
+      document.getElementById('login-error').classList.add('hidden');
+    }
+
+    function handleAdminLogin(event) {
+      event.preventDefault();
+      const username = document.getElementById('admin-username').value;
+      const password = document.getElementById('admin-password').value;
+      
+      if (username === 'admin' && password === 'admin123') {
+        isAdmin = true;
+        hideAdminLogin();
+        showAdminPanel();
+      } else {
+        document.getElementById('login-error').textContent = 'Invalid credentials';
+        document.getElementById('login-error').classList.remove('hidden');
+      }
+    }
+
+    function showAdminPanel() {
+      document.getElementById('scanner-page').classList.add('hidden');
+      document.getElementById('admin-panel').classList.remove('hidden');
+      switchTab('staff');
+    }
+
+    function goToScanner() {
+      document.getElementById('admin-panel').classList.add('hidden');
+      document.getElementById('scanner-page').classList.remove('hidden');
+    }
+
+    function logout() {
+      isAdmin = false;
+      goToScanner();
+    }
+
+    // ==================== ADMIN TABS ====================
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.classList.remove('text-emerald-600', 'border-emerald-500');
+        btn.classList.add('border-transparent');
+      });
+      document.querySelector(`[data-tab="${tabName}"]`).classList.add('text-emerald-600', 'border-emerald-500');
+      
+      document.querySelectorAll('.tab-content').forEach(content => {
+        content.classList.add('hidden');
+      });
+      document.getElementById(`tab-${tabName}`).classList.remove('hidden');
+      
+      renderTabContent(tabName);
+    }
+
+    function renderTabContent(tabName) {
+      if (tabName === 'staff') {
+        renderStaffList();
+      }
+    }
+
+    // ==================== STAFF MANAGEMENT ====================
+    function renderStaffList() {
+      const container = document.getElementById('staff-list');
+      
+      if (staffList.length === 0) {
+        container.innerHTML = `
+          <div class="text-center py-12 text-gray-500">
+            <p class="text-4xl mb-2">👥</p>
+            <p>No staff added yet</p>
+          </div>
+        `;
+        return;
+      }
+      
+      container.innerHTML = staffList.map(staff => `
+        <div class="bg-white rounded-xl p-4 shadow-sm flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="w-12 h-12 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600 font-bold text-lg">
+              ${staff.staffName.charAt(0).toUpperCase()}
+            </div>
+            <div>
+              <h3 class="font-semibold">${staff.staffName}</h3>
+              <p class="text-sm text-gray-500">${staff.department || 'No department'} • ${staff.barcode}</p>
+              <span class="text-xs px-2 py-0.5 rounded-full ${staff.isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-500'}">
+                ${staff.isActive ? 'Active' : 'Inactive'}
+              </span>
+            </div>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="editStaff('${staff.__backendId}')" class="p-2 hover:bg-gray-100 rounded-lg transition-colors">
+              <svg class="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path>
+              </svg>
+            </button>
+            <button onclick="confirmDeleteStaff('${staff.__backendId}')" class="p-2 hover:bg-red-50 rounded-lg transition-colors delete-btn" data-id="${staff.__backendId}">
+              <svg class="w-5 h-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function showAddStaffModal() {
+      currentStaffEdit = null;
+      document.getElementById('staff-modal-title').textContent = 'Add Staff';
+      document.getElementById('staff-form').reset();
+      document.getElementById('staff-edit-id').value = '';
+      document.getElementById('staff-active').checked = true;
+      document.getElementById('face-status').textContent = 'No face data captured';
+      document.getElementById('staff-face-data').value = '';
+      document.getElementById('staff-modal').classList.remove('hidden');
+    }
+
+    function editStaff(id) {
+      const staff = staffList.find(s => s.__backendId === id);
+      if (!staff) return;
+      
+      currentStaffEdit = staff;
+      document.getElementById('staff-modal-title').textContent = 'Edit Staff';
+      document.getElementById('staff-edit-id').value = staff.__backendId;
+      document.getElementById('staff-name').value = staff.staffName;
+      document.getElementById('staff-barcode').value = staff.barcode;
+      document.getElementById('staff-department').value = staff.department || '';
+      document.getElementById('staff-position').value = staff.position || '';
+      document.getElementById('staff-active').checked = staff.isActive;
+      document.getElementById('staff-face-data').value = staff.faceData || '';
+      document.getElementById('face-status').textContent = staff.faceData ? 'Face data captured ✓' : 'No face data captured';
+      document.getElementById('staff-modal').classList.remove('hidden');
+    }
+
+    function closeStaffModal() {
+      document.getElementById('staff-modal').classList.add('hidden');
+      currentStaffEdit = null;
+    }
+
+    async function handleStaffSubmit(event) {
+      event.preventDefault();
+      
+      const staffData = {
+        type: 'staff',
+        staffId: document.getElementById('staff-edit-id').value || 'staff_' + Date.now(),
+        staffName: document.getElementById('staff-name').value,
+        barcode: document.getElementById('staff-barcode').value,
+        department: document.getElementById('staff-department').value,
+        position: document.getElementById('staff-position').value,
+        isActive: document.getElementById('staff-active').checked,
+        faceData: document.getElementById('staff-face-data').value,
+        timestamp: new Date().toISOString()
+      };
+      
+      if (!window.dataSdk) return;
+      
+      if (currentStaffEdit) {
+        const result = await window.dataSdk.update({
+          ...currentStaffEdit,
+          ...staffData,
+          staffId: currentStaffEdit.staffId
+        });
+        if (!result.isOk) {
+          console.error('Failed to update staff');
+        }
+      } else {
+        if (allData.length >= 999) {
+          showLimitWarning();
+          return;
+        }
+        const result = await window.dataSdk.create(staffData);
+        if (!result.isOk) {
+          console.error('Failed to create staff');
+        }
+      }
+      
+      closeStaffModal();
+    }
+
+    function confirmDeleteStaff(id) {
+      const btn = document.querySelector(`.delete-btn[data-id="${id}"]`);
+      if (btn.dataset.confirming === 'true') {
+        deleteStaff(id);
+      } else {
+        btn.dataset.confirming = 'true';
+        btn.innerHTML = '<span class="text-xs text-red-600 font-medium">Confirm?</span>';
+        setTimeout(() => {
+          btn.dataset.confirming = 'false';
+          btn.innerHTML = `<svg class="w-5 h-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+          </svg>`;
+        }, 3000);
+      }
+    }
+
+    async function deleteStaff(id) {
+      const staff = staffList.find(s => s.__backendId === id);
+      if (!staff || !window.dataSdk) return;
+      
+      const result = await window.dataSdk.delete(staff);
+      if (!result.isOk) {
+        console.error('Failed to delete staff');
+      }
+    }
+
+    function showLimitWarning() {
+      const content = document.getElementById('result-content');
+      content.className = 'w-full max-w-sm rounded-2xl p-8 shadow-2xl bg-amber-500 text-white';
+      content.innerHTML = `
+        <div class="text-center">
+          <div class="text-6xl mb-4">⚠️</div>
+          <h2 class="text-2xl font-bold">LIMIT REACHED</h2>
+          <p class="mt-2">Maximum 999 records. Please delete some data first.</p>
+        </div>
+      `;
+      document.getElementById('result-card').classList.remove('hidden');
+      setTimeout(() => document.getElementById('result-card').classList.add('hidden'), 3000);
+    }
+
+    // ==================== FACE CAPTURE ====================
+    function captureFace() {
+      document.getElementById('face-capture-modal').classList.remove('hidden');
+      startFaceCamera();
+    }
+
+    async function startFaceCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+        document.getElementById('face-capture-video').srcObject = stream;
+      } catch (e) {
+        console.error('Camera access denied');
+      }
+    }
+
+    function closeFaceCaptureModal() {
+      const video = document.getElementById('face-capture-video');
+      if (video.srcObject) {
+        video.srcObject.getTracks().forEach(track => track.stop());
+        video.srcObject = null;
+      }
+      document.getElementById('face-capture-modal').classList.add('hidden');
+    }
+
+    function takeFaceSnapshot() {
+      const video = document.getElementById('face-capture-video');
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0);
+      
+      // Store compressed face data (simulated)
+      const faceData = 'face_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+      document.getElementById('staff-face-data').value = faceData;
+      document.getElementById('face-status').textContent = 'Face data captured ✓';
+      
+      closeFaceCaptureModal();
+    }
+
+    // ==================== SETTINGS ====================
+    async function saveBiometricSettings() {
+      await saveSetting('biometricEnabled', document.getElementById('biometric-enabled').checked.toString());
+      await saveSetting('authMode', document.getElementById('auth-mode').value);
+    }
+
+    async function saveHoursSettings() {
+      await saveSetting('openingTime', document.getElementById('opening-time').value);
+      await saveSetting('closingTime', document.getElementById('closing-time').value);
+      await saveSetting('lateTolerance', document.getElementById('late-tolerance').value);
+      await saveSetting('halfDayHours', document.getElementById('half-day-hours').value);
+    }
+
+    async function saveLeaveSettings() {
+      await saveSetting('autoLeaveEnabled', document.getElementById('auto-leave-enabled').checked.toString());
+      await saveSetting('leaveReportTime', document.getElementById('leave-report-time-input').value);
+    }
+
+    async function saveSetting(key, value) {
+      if (!window.dataSdk) return;
+      
+      const existing = allData.find(d => d.type === 'setting' && d.settingKey === key);
+      
+      if (existing) {
+        await window.dataSdk.update({
+          ...existing,
+          settingValue: value
+        });
+      } else {
+        if (allData.length >= 999) return;
+        await window.dataSdk.create({
+          type: 'setting',
+          settingKey: key,
+          settingValue: value,
+          timestamp: new Date().toISOString()
+        });
+      }
+    }
+
+    // ==================== REPORTS ====================
+    function generateReport() {
+      const fromDate = document.getElementById('report-from').value;
+      const toDate = document.getElementById('report-to').value;
+      
+      const filteredRecords = attendanceRecords.filter(r => {
+        return r.date >= fromDate && r.date <= toDate;
+      });
+      
+      const container = document.getElementById('report-content');
+      
+      if (filteredRecords.length === 0) {
+        container.innerHTML = `
+          <div class="p-8 text-center text-gray-500">
+            <p>No attendance records found for this period</p>
+          </div>
+        `;
+        return;
+      }
+      
+      // Group by date
+      const byDate = {};
+      filteredRecords.forEach(r => {
+        if (!byDate[r.date]) byDate[r.date] = [];
+        byDate[r.date].push(r);
+      });
+      
+      let html = '<div class="divide-y">';
+      
+      Object.keys(byDate).sort().reverse().forEach(date => {
+        const records = byDate[date];
+        html += `
+          <div class="p-4">
+            <h4 class="font-semibold text-gray-700 mb-2">${formatDate(date)}</h4>
+            <div class="space-y-2">
+              ${records.map(r => `
+                <div class="flex justify-between items-center text-sm bg-gray-50 rounded-lg p-3">
+                  <span class="font-medium">${r.staffName}</span>
+                  <div class="flex items-center gap-4">
+                    <span class="text-emerald-600">IN: ${r.timeIn}</span>
+                    <span class="text-red-600">OUT: ${r.timeOut || '-'}</span>
+                    <span class="text-gray-500">${r.workingHours || 0}h</span>
+                    <span class="px-2 py-0.5 rounded-full text-xs ${getStatusColor(r.status)}">${r.status}</span>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      });
+      
+      html += '</div>';
+      container.innerHTML = html;
+    }
+
+    function formatDate(dateStr) {
+      return new Date(dateStr).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    }
+
+    function getStatusColor(status) {
+      switch (status) {
+        case 'present': return 'bg-emerald-100 text-emerald-700';
+        case 'late': return 'bg-amber-100 text-amber-700';
+        case 'half-day': return 'bg-orange-100 text-orange-700';
+        case 'absent': return 'bg-red-100 text-red-700';
+        default: return 'bg-gray-100 text-gray-700';
+      }
+    }
+
+    function downloadReportPDF() {
+      const content = document.getElementById('report-content').innerText;
+      const blob = new Blob([content], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `attendance_report_${new Date().toISOString().split('T')[0]}.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // ==================== LEAVE REPORT ====================
+    function generateLeaveReport() {
+      const today = new Date().toISOString().split('T')[0];
+      const presentToday = attendanceRecords.filter(r => r.date === today).map(r => r.staffId);
+      const absentStaff = staffList.filter(s => s.isActive && !presentToday.includes(s.staffId));
+      
+      const container = document.getElementById('leave-report-content');
+      
+      if (absentStaff.length === 0) {
+        container.innerHTML = `
+          <div class="p-4 bg-emerald-50 rounded-xl text-center">
+            <p class="text-emerald-700 font-medium">✅ All active staff present today!</p>
+          </div>
+        `;
+        return;
+      }
+      
+      container.innerHTML = `
+        <div class="bg-amber-50 rounded-xl p-4">
+          <h4 class="font-semibold text-amber-800 mb-3">Absent Staff (${absentStaff.length})</h4>
+          <div class="space-y-2">
+            ${absentStaff.map(s => `
+              <div class="flex justify-between items-center bg-white rounded-lg p-3">
+                <span class="font-medium">${s.staffName}</span>
+                <span class="text-sm text-gray-500">${s.department || 'No dept'}</span>
+              </div>
+            `).join('')}
+          </div>
+          <button onclick="shareViaWhatsApp()" class="mt-4 w-full py-2 bg-green-500 text-white rounded-lg font-medium hover:bg-green-600 transition-colors flex items-center justify-center gap-2">
+            <span>📱</span> Share via WhatsApp
+          </button>
+        </div>
+      `;
+    }
+
+    function shareViaWhatsApp() {
+      document.getElementById('share-modal').classList.remove('hidden');
+    }
+
+    function closeShareModal() {
+      document.getElementById('share-modal').classList.add('hidden');
+    }
+
+    function generateShareMessage(reportType) {
+      const today = new Date().toISOString().split('T')[0];
+      let message = '';
+
+      if (reportType === 'absent') {
+        const presentToday = attendanceRecords.filter(r => r.date === today).map(r => r.staffId);
+        const absentStaff = staffList.filter(s => s.isActive && !presentToday.includes(s.staffId));
+        
+        message = `📋 *Absent Staff Report - ${formatDate(today)}*\n\n`;
+        if (absentStaff.length === 0) {
+          message += `✅ All active staff present today!\n`;
+        } else {
+          message += `❌ *Absent (${absentStaff.length}):*\n`;
+          absentStaff.forEach((s, i) => {
+            message += `${i + 1}. ${s.staffName}${s.department ? ' (' + s.department + ')' : ''}\n`;
+          });
+        }
+      } 
+      else if (reportType === 'late') {
+        const lateStaff = attendanceRecords.filter(r => r.date === today && r.status === 'late');
+        
+        message = `⏰ *Late Arrivals Report - ${formatDate(today)}*\n\n`;
+        if (lateStaff.length === 0) {
+          message += `✅ No late arrivals today!\n`;
+        } else {
+          message += `⏰ *Late (${lateStaff.length}):*\n`;
+          lateStaff.forEach((r, i) => {
+            message += `${i + 1}. ${r.staffName} - Arrived at ${r.timeIn}\n`;
+          });
+        }
+      }
+      else if (reportType === 'halfday') {
+        const halfDayStaff = attendanceRecords.filter(r => r.date === today && r.status === 'half-day');
+        
+        message = `⏱️ *Half-Day Report - ${formatDate(today)}*\n\n`;
+        if (halfDayStaff.length === 0) {
+          message += `✅ No half-day staff today!\n`;
+        } else {
+          message += `⏱️ *Half-Day (${halfDayStaff.length}):*\n`;
+          halfDayStaff.forEach((r, i) => {
+            message += `${i + 1}. ${r.staffName} - ${r.workingHours}h (${r.timeIn} - ${r.timeOut})\n`;
+          });
+        }
+      }
+      else if (reportType === 'present') {
+        const presentStaff = attendanceRecords.filter(r => r.date === today && r.status === 'present');
+        
+        message = `✅ *Present Staff Report - ${formatDate(today)}*\n\n`;
+        message += `✅ *Present (${presentStaff.length}):*\n`;
+        presentStaff.forEach((r, i) => {
+          const hours = r.workingHours > 0 ? ` - ${r.workingHours}h` : '';
+          message += `${i + 1}. ${r.staffName}${hours}\n`;
+        });
+      }
+      else if (reportType === 'summary') {
+        const present = attendanceRecords.filter(r => r.date === today && r.status === 'present').length;
+        const late = attendanceRecords.filter(r => r.date === today && r.status === 'late').length;
+        const halfDay = attendanceRecords.filter(r => r.date === today && r.status === 'half-day').length;
+        const presentToday = attendanceRecords.filter(r => r.date === today).map(r => r.staffId);
+        const absent = staffList.filter(s => s.isActive && !presentToday.includes(s.staffId)).length;
+        
+        message = `📊 *Daily Attendance Summary - ${formatDate(today)}*\n\n`;
+        message += `✅ Present: ${present}\n`;
+        message += `⏰ Late: ${late}\n`;
+        message += `⏱️ Half-Day: ${halfDay}\n`;
+        message += `❌ Absent: ${absent}\n`;
+        message += `\n📅 Total Active Staff: ${staffList.filter(s => s.isActive).length}\n`;
+      }
+
+      return message;
+    }
+
+    function sendManagerMessage(reportType) {
+      const message = generateShareMessage(reportType);
+      const customMessage = document.getElementById('custom-message').value;
+      
+      let finalMessage = message;
+      if (customMessage.trim()) {
+        finalMessage += `\n\n💬 *Note:* ${customMessage}`;
+      }
+      
+      const encoded = encodeURIComponent(finalMessage);
+      window.open(`https://wa.me/?text=${encoded}`, '_blank', 'noopener,noreferrer');
+      closeShareModal();
+    }
+
+    function previewMessage(reportType) {
+      const preview = document.getElementById('message-preview');
+      const message = generateShareMessage(reportType);
+      preview.innerHTML = `<div class="text-sm font-mono whitespace-pre-wrap text-gray-700">${message}</div>`;
+    }
+
+    // ==================== INITIALIZE ====================
+    initApp();
+  </script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9d0cb3fd34805134',t:'MTc3MTU3Njg2Ny4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
